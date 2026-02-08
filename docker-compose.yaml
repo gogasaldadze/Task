@@ -1,0 +1,77 @@
+
+services:
+  db:
+    image: postgres:16
+    container_name: quantum_db
+    environment:
+      POSTGRES_DB: widgets_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"   
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d widgets_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    container_name: quantum_redis
+    ports:
+      - "6379:6379"   
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build: .
+    container_name: quantum_api
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+
+  worker:
+    build: .
+    container_name: quantum_worker
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: celery -A src.celery.app.celery_app worker --loglevel=INFO
+    restart: unless-stopped
+
+  flower:
+    build: .
+    container_name: quantum_flower
+    env_file:
+      - .env
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: celery -A src.celery.app.celery_app flower --port=5555 --address=0.0.0.0
+    ports:
+      - "5555:5555"
+    restart: unless-stopped
+
+
+
+volumes:
+  postgres_data:
